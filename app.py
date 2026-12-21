@@ -1,6 +1,7 @@
 """DDoS suspicious-IP detection and automatic blocking. Run: python app.py"""
 import getpass
 import logging
+import os
 import secrets
 import sys
 import threading
@@ -31,13 +32,23 @@ def create_app(cfg=None, clock=time.time):
     cfg = cfg or Config()
     app = Flask(__name__)
     app.config.update(
-        SECRET_KEY=secrets.token_hex(32),  # new each start: restarting logs the admin out
+        SECRET_KEY=os.environ.get("SECRET_KEY") or secrets.token_hex(32),
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Strict",
         PERMANENT_SESSION_LIFETIME=3600,
         MAX_CONTENT_LENGTH=16 * 1024,
     )
     db = Database(cfg.DATABASE)
+
+    # Render: create/update the admin account from private environment variables.
+    # This runs for both Gunicorn's app factory and local execution.
+    admin_username = os.environ.get("ADMIN_USERNAME", cfg.ADMIN_USERNAME)
+    admin_password = os.environ.get("ADMIN_PASSWORD")
+    if admin_password:
+        if len(admin_password) < 12:
+            raise RuntimeError("ADMIN_PASSWORD must be at least 12 characters long")
+        set_password(db, admin_username, admin_password)
+
     monitor = TrafficMonitor(db, cfg, clock)
     simulator = TrafficSimulator(cfg.PORT)
     login_failures = RateLimiter(cfg.LOGIN_MAX_FAILURES, cfg.LOGIN_LOCK_SECONDS, clock)
@@ -245,3 +256,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+  
